@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>VPN Desk ? airplane resting in a bird nest</title>
+  <rect x="8" y="8" width="240" height="240" rx="55" fill="#FA7818"/>
+  <g fill="none" stroke="#FFD49A" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 58 152 C 70 124 182 124 198 152"/>
+  </g>
+  <path d="M 0 -53 C 5 -53 7 -47 7 -39 L 7 -14 L 42 9 Q 46 12 43 17 L 8 5 L 7 30 L 21 41 L 21 47 L 0 40 L -21 47 L -21 41 L -7 30 L -8 5 L -43 17 Q -46 12 -42 9 L -7 -14 L -7 -39 C -7 -47 -5 -53 0 -53 Z" transform="translate(132 118) rotate(35)" fill="#FFFFFF"/>
+  <g fill="none" stroke="#FFE3B2" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 51 146 C 69 175 177 181 205 147"/>
+    <path d="M 59 169 C 89 197 164 199 194 171"/>
+    <path d="M 77 192 C 105 211 151 211 179 191"/>
+    <path d="M 68 162 L 57 152 M 183 169 L 199 158"/>
+  </g>
+</svg>

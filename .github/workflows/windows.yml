@@ -1,0 +1,19 @@
+name: Windows build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package
+        shell: powershell
+        run: .\development\scripts\Build.ps1 -Package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VpnDesk-windows
+          path: releases/VpnDesk-windows.zip
