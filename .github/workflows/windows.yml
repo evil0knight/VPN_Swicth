@@ -17,3 +17,28 @@ jobs:
         with:
           name: VpnDesk-windows
           path: releases/VpnDesk-windows.zip
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build release packages
+        shell: powershell
+        run: .\development\scripts\Build.ps1 -Package
+      - name: Publish GitHub release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $PWD 'VPN Desk.exe')).FileVersion
+          $expected = 'v' + (($version -split '\.')[0..2] -join '.')
+          if ($env:RELEASE_TAG -ne $expected) { throw 'Release tag does not match application version.' }
+          $notes = Join-Path 'development\docs' ('release-' + $env:RELEASE_TAG + '.md')
+          if (-not (Test-Path -LiteralPath $notes)) { throw 'Release notes are missing.' }
+          gh release create $env:RELEASE_TAG --verify-tag --title ('VPN Desk ' + $env:RELEASE_TAG) --notes-file $notes releases/VpnDesk-windows.zip releases/VpnDesk-source.zip releases/SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
