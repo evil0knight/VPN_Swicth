@@ -92,6 +92,15 @@ if ($Package) {
         $prefix = $stagingRoot.TrimEnd('\') + '\'
         $leaf = Split-Path -Leaf $stage
         if (-not $stage.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or $leaf -notmatch '^[0-9a-f]{32}$') { throw 'Unsafe staging cleanup target.' }
-        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        if (Test-Path -LiteralPath $stage) {
+            # Antivirus/indexing can briefly hold freshly packaged directories open.
+            for ($attempt = 0; $attempt -lt 5; $attempt++) {
+                try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction Stop; break }
+                catch [System.IO.IOException] {
+                    if ($attempt -eq 4) { Write-Warning "Packages are complete; temporary directory is still locked: $stage"; break }
+                    Start-Sleep -Milliseconds 300
+                }
+            }
+        }
     }
 }
