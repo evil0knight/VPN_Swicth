@@ -48,8 +48,8 @@ namespace VpnDesk
             try
             {
                 var demo=new Settings();
-                demo.Profiles.Add(new VpnProfile {Name="Clash Verge",Executable=@"E:\VPN\apps\Clash Verge\clash-verge.exe",Services=new System.Collections.Generic.List<string>{"clash_verge_service"}});
-                demo.Profiles.Add(new VpnProfile {Name="自由猫",Executable=@"E:\VPN\apps\自由猫\ziyoumao.exe"});
+                demo.Profiles.Add(new VpnProfile {Name="Clash Verge",Executable=Path.Combine(root,"apps","ClashVerge","clash-verge.exe"),Services=new System.Collections.Generic.List<string>{"clash_verge_service"}});
+                demo.Profiles.Add(new VpnProfile {Name="自由猫",Executable=Path.Combine(root,"apps","FreeCat","ziyoumao.exe")});
                 using(Form form=mode=="--render-editor"?(Form)new ProfileEditor(demo.Profiles[0]):new MainForm(root,demo,null,new Manager(new WindowsPlatform()),true))
                 {
                     form.Show(); Application.DoEvents(); var main=form as MainForm;
