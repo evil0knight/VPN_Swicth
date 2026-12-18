@@ -3,7 +3,6 @@
 Windows VPN 软件管理器：统一添加，一键互斥切换。
 
 ![界面预览](development/docs/preview.png)
-
 ## 使用
 
 下载发行包，解压后双击 `VPN Desk.exe`。
