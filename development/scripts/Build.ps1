@@ -44,20 +44,20 @@ if ($Package) {
     New-Item -ItemType Directory -Path $runtime,$source -Force | Out-Null
     try {
         Copy-Item -LiteralPath $binary -Destination (Join-Path $runtime 'VPN Desk.exe')
-        $scanCmd = Join-Path $appRoot 'Scan-VPNs.cmd'
-        Copy-Item -LiteralPath $scanCmd -Destination $runtime
         New-Item -ItemType Directory -Path (Join-Path $runtime 'scripts') -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Scan-VPNs.ps1') -Destination (Join-Path $runtime 'scripts')
-        foreach ($name in @('README.md','LICENSE')) { Copy-Item -LiteralPath (Join-Path $appRoot $name) -Destination $runtime }
+        foreach ($name in @('README.md','LICENSE')) {
+            [IO.File]::Copy((Join-Path $appRoot $name), (Join-Path $runtime $name))
+        }
         New-Item -ItemType Directory -Path (Join-Path $runtime 'development\docs') -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\preview.png') -Destination (Join-Path $runtime 'development\docs')
-        $files = @('.gitignore','.gitattributes','.github\workflows\windows.yml','README.md','LICENSE','Scan-VPNs.cmd','development\docs\CONTRIBUTING.md','development\docs\CHANGELOG.md','development\assets\VpnDesk.png','development\assets\VpnDesk.svg','development\docs\preview.png','development\docs\release-v0.3.2.md')
+        $files = @('.gitignore','.gitattributes','.github\workflows\windows.yml','README.md','LICENSE','AGENTS.md','development\docs\CONTRIBUTING.md','development\docs\CHANGELOG.md','development\assets\VpnDesk.png','development\assets\VpnDesk.svg','development\docs\preview.png','development\docs\release-v0.3.2.md')
         $files += @(Get-ChildItem -LiteralPath $PSScriptRoot -File | ForEach-Object { 'development\scripts\' + $_.Name })
         $files += @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src') -File | ForEach-Object { 'development\src\' + $_.Name })
         foreach ($relative in $files) {
             $destination = Join-Path $source $relative
             New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-            Copy-Item -LiteralPath (Join-Path $appRoot $relative) -Destination $destination
+            [IO.File]::Copy((Join-Path $appRoot $relative), $destination)
         }
         # Distribute only the repository's apps note, never the user's application directories.
         $appsNotes = @(Get-ChildItem -LiteralPath (Join-Path $appRoot 'apps') -File -Filter '*.md')
@@ -78,6 +78,10 @@ if ($Package) {
                 $releaseBackups = Join-Path $backupRoot 'releases'
                 New-Item -ItemType Directory -Path $releaseBackups -Force | Out-Null
                 Copy-Item -LiteralPath $archive -Destination (Join-Path $releaseBackups ((Get-Date -Format 'yyyyMMdd-HHmmssfff') + '-' + $pair[1]))
+            }
+            # Compress-Archive skips hidden files. Clear the flag only on staged copies.
+            Get-ChildItem -LiteralPath $pair[0] -Force -Recurse -Hidden | ForEach-Object {
+                $_.Attributes = $_.Attributes -band (-bnot [IO.FileAttributes]::Hidden)
             }
             Compress-Archive -Path (Join-Path $pair[0] '*') -DestinationPath $archive -Force
             Write-Host "Packaged $archive"

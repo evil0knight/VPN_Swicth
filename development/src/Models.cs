@@ -19,6 +19,39 @@ namespace VpnDesk
         [DataMember] public List<string> Services = new List<string>();
         [DataMember] public List<int> ProxyPorts = new List<int>();
         [DataMember] public bool RunAsAdmin;
+        [DataMember(EmitDefaultValue = false)] public string IpQuality;
+        [DataMember(EmitDefaultValue=false)] public Dictionary<string,string> SubscriptionQualities;
+        [DataMember(EmitDefaultValue=false)] public string Website;
+        [DataMember(EmitDefaultValue=false)] public Dictionary<string,string> SubscriptionWebsites;
+        internal static string ValidWebsite(string value)
+        {
+            Uri uri;
+            if(!Uri.TryCreate(value,UriKind.Absolute,out uri) ||
+                (uri.Scheme!=Uri.UriSchemeHttp && uri.Scheme!=Uri.UriSchemeHttps) ||
+                uri.UserInfo.Length!=0 || uri.Host.Length==0) return null;
+            return uri.AbsoluteUri;
+        }
+        public string WebsiteFor(string uid)
+        {
+            string value;
+            if(uid!=null)
+                return SubscriptionWebsites!=null && SubscriptionWebsites.TryGetValue(uid,out value)?ValidWebsite(value):null;
+            if(Website==null && (String.Equals(Path.GetFileName(Executable),"ziyoumao.exe",StringComparison.OrdinalIgnoreCase) || Name=="自由猫"))
+                return "https://ziyoumao.cloud/";
+            return ValidWebsite(Website);
+        }
+        internal string QualityFor(string uid)
+        {
+            string label;
+            if(uid!=null && SubscriptionQualities!=null && SubscriptionQualities.TryGetValue(uid,out label))
+                return QualityOptions.Contains(label)?label:QualityOptions[0];
+            return QualityLabel;
+        }
+        internal static readonly string[] QualityOptions = {
+            "未设置", "静态住宅IP", "动态住宅IP", "动态移动IP", "动态不限量代理",
+            "短效住宅代理", "直播专线", "数据中心代理"
+        };
+        internal string QualityLabel { get { return QualityOptions.Contains(IpQuality) ? IpQuality : QualityOptions[0]; } }
 
         public string Root { get { return Path.GetDirectoryName(Path.GetFullPath(Executable)); } }
         public List<string> ProcessPaths
@@ -61,6 +94,7 @@ namespace VpnDesk
     public sealed class Settings
     {
         [DataMember] public int Version = 1;
+        [DataMember] public bool AutoCheckIp;
         [DataMember] public bool Guardian = true;
         [DataMember] public List<VpnProfile> Profiles = new List<VpnProfile>();
 

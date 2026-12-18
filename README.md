@@ -22,13 +22,12 @@ VPN Desk/
 ├─ development/          源码、图标、脚本和文档
 │  ├─ src/               C# 源码
 │  ├─ assets/            应用图标
-│  ├─ scripts/           编译、打包与扫描脚本
+│  ├─ scripts/           编译、打包、扫描和上传脚本
 │  └─ docs/              截图、更新记录等
 ├─ apps/                 本机 VPN 软件
 ├─ data/                 本机配置与日志
 ├─ backups/              本机备份
 ├─ releases/             生成的发布包
-├─ Scan-VPNs.cmd          扫描入口
 └─ VPN Desk.exe          编译生成的启动程序
 ```
 
@@ -48,6 +47,8 @@ Windows 10 / 11，需要 .NET Framework 4.8，无第三方运行依赖。
 程序生成在根目录，发行包和完整工程源码包生成在 `releases`。旧程序被占用时，新版暂存 `backups/pending`；退出托盘中的管理器后重新编译即可替换。
 
 修改图标只需替换 `development/assets/VpnDesk.png`（正方形，至少 256 × 256），编译时自动同步 EXE、侧栏、窗口和托盘图标。
+
+从工程根目录运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\development\scripts\Upload.ps1`，可编译打包、提交改动并推送当前分支到 origin。加上 `-CheckOnly` 可仅做本地检查。
 
 ## 管理范围
 

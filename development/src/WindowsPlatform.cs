@@ -33,7 +33,11 @@ namespace VpnDesk
             {
                 var native = current as Win32Exception;
                 var text = current.Message + (native == null ? "" : " [Win32 " + native.NativeErrorCode + "]");
-                if (!messages.Any(message => message.IndexOf(text, StringComparison.Ordinal) >= 0)) messages.Add(text);
+                if(native!=null && messages.Any(m=>m.EndsWith(current.Message,StringComparison.Ordinal)))
+                {
+                    if(!messages.Any(m=>m.Contains("[Win32 "+native.NativeErrorCode+"]"))) messages.Add("[Win32 "+native.NativeErrorCode+"]");
+                }
+                else if (!messages.Any(message => message.IndexOf(text, StringComparison.Ordinal) >= 0)) messages.Add(text);
             }
             return String.Join("\n", messages);
         }
@@ -52,16 +56,43 @@ namespace VpnDesk
             finally { CloseServiceHandle(manager); }
         }
 
+        internal static void RetryDenied(string component, Action operation)
+        {
+            for(int retry=0;;retry++)
+            {
+                try { operation(); return; }
+                catch(Exception ex)
+                {
+                    Exception cause=ex;
+                    while(cause!=null)
+                    {
+                        var native=cause as Win32Exception;
+                        if((native!=null && native.NativeErrorCode==5) || cause is UnauthorizedAccessException) break;
+                        cause=cause.InnerException;
+                    }
+                    if(cause==null) throw;
+                    if(retry==3) throw new InvalidOperationException(component+"：重试 3 次后仍被拒绝访问。",ex);
+                    Thread.Sleep(200*(retry+1));
+                }
+            }
+        }
+
         public void CheckStop(VpnProfile profile)
         {
             profile.Validate();
             Find(profile);
-            foreach (var name in profile.Services)
-                using (var service = OwnedService(profile, name))
-                    if (service.Status != ServiceControllerStatus.Stopped && service.Status != ServiceControllerStatus.StopPending) RequireServiceAccess(profile, name, 0x24);
+            foreach(var name in profile.Services)
+                RetryDenied("检查服务 "+name,()=>{
+                    using(var service=OwnedService(profile,name))
+                    {
+                        var status=service.Status;
+                        if(status!=ServiceControllerStatus.Stopped && status!=ServiceControllerStatus.StopPending)
+                            RequireServiceAccess(profile,name,0x24);
+                    }
+                });
         }
 
-        private static string ImagePath(IntPtr handle)
+        internal static string ImagePath(IntPtr handle)
         {
             var buffer = new StringBuilder(32768);
             int size = buffer.Capacity;
@@ -70,6 +101,13 @@ namespace VpnDesk
         }
 
         private static List<int> Find(VpnProfile profile)
+        {
+            List<int> ids=null;
+            RetryDenied("核实 "+profile.Name+" 的进程",()=>ids=FindOnce(profile));
+            return ids;
+        }
+
+        private static List<int> FindOnce(VpnProfile profile)
         {
             profile.Validate();
             var managedPaths = ManagedProcessPaths(profile);
@@ -95,7 +133,7 @@ namespace VpnDesk
                         finally { CloseHandle(handle); }
                     }
                     catch (InvalidOperationException) { throw; }
-                    catch (Win32Exception ex) { throw new InvalidOperationException("进程路径检查失败，请以管理员身份重试。", ex); }
+                    catch (Win32Exception ex) { throw new InvalidOperationException("进程路径检查失败，PID "+process.Id+"。", ex); }
                 }
             }
             return ids;
@@ -149,7 +187,7 @@ namespace VpnDesk
             return paths;
         }
 
-        private static List<string> ManagedProcessPaths(VpnProfile profile)
+        internal static List<string> ManagedProcessPaths(VpnProfile profile)
         {
             var paths = profile.ProcessPaths;
             if (profile.Services.Contains("clash_verge_service", StringComparer.OrdinalIgnoreCase) &&
@@ -216,24 +254,42 @@ namespace VpnDesk
             return new ServiceController(name);
         }
 
-        private static void StopProcess(int pid, HashSet<string> wanted)
+        private static void StopProcess(int pid, HashSet<string> wanted, bool graceful)
         {
-            // Open a handle and revalidate its image before terminating. Never kill by basename or by PID alone.
-            var handle = OpenProcess(0x1000 | 0x1 | 0x100000, false, pid);
-            if (handle == IntPtr.Zero)
+            // Each retry acquires a fresh handle and checks ownership before acting.
+            uint access=0x1000u | 0x100000u | (graceful?0u:1u);
+            var handle=OpenProcess(access,false,pid);
+            if(handle==IntPtr.Zero)
             {
-                if (Marshal.GetLastWin32Error() == 87) return;
-                throw new InvalidOperationException("无法关闭已登记的进程，请以管理员身份运行管理器。");
+                int error=Marshal.GetLastWin32Error();
+                if(error==87) return;
+                throw new Win32Exception(error);
             }
             try
             {
-                if (!wanted.Contains(ImagePath(handle))) return;
-                if (WaitForSingleObject(handle, 0) == 0) return;
-                try { using (var process = Process.GetProcessById(pid)) process.CloseMainWindow(); }
-                catch (ArgumentException) { return; }
-                if (WaitForSingleObject(handle, 2000) == 0) return;
-                if (!TerminateProcess(handle, 0)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                if (WaitForSingleObject(handle, 5000) != 0) throw new InvalidOperationException("进程未能及时退出。");
+                if(WaitForSingleObject(handle,0)==0) return;
+                string path=ImagePath(handle);
+                if(!wanted.Contains(path)) return;
+                if(graceful)
+                {
+                    try
+                    {
+                        using(var process=Process.GetProcessById(pid))
+                            if(process.CloseMainWindow()) WaitForSingleObject(handle,5000);
+                    }
+                    catch(ArgumentException) { return; }
+                    catch(InvalidOperationException) { if(WaitForSingleObject(handle,0)!=0) throw; }
+                    return;
+                }
+                if(WaitForSingleObject(handle,200)==0) return;
+                if(!TerminateProcess(handle,0))
+                {
+                    int code=Marshal.GetLastWin32Error();
+                    if(WaitForSingleObject(handle,250)==0) return;
+                    throw new Win32Exception(code,"终止 "+Path.GetFileName(path)+"（PID "+pid+"）失败。");
+                }
+                if(WaitForSingleObject(handle,5000)!=0)
+                    throw new InvalidOperationException(Path.GetFileName(path)+"（PID "+pid+"）未能及时退出。");
             }
             finally { CloseHandle(handle); }
         }
@@ -253,29 +309,13 @@ namespace VpnDesk
                     if (candidatePorts.All(processPorts.Contains)) ownedProxyPorts = candidatePorts;
                 }
             }
-            // Give the desktop client an opportunity to clear its proxy and save its own settings first.
-            foreach (var pid in Find(profile))
-            {
-                var handle = OpenProcess(0x1000 | 0x100000, false, pid);
-                if (handle == IntPtr.Zero)
-                {
-                    if (Marshal.GetLastWin32Error() == 87) continue;
-                    throw new InvalidOperationException("无法安全退出进程，请以管理员身份运行管理器。");
-                }
-                try
-                {
-                    if (!ManagedProcessPaths(profile).Contains(ImagePath(handle), StringComparer.OrdinalIgnoreCase) || WaitForSingleObject(handle, 0) == 0) continue;
-                    try { using (var p = Process.GetProcessById(pid)) { if (p.CloseMainWindow()) WaitForSingleObject(handle, 1500); } }
-                    catch (ArgumentException) { }
-                }
-                finally { CloseHandle(handle); }
-            }
-            foreach (var serviceName in profile.Services)
-            {
-                StopService(profile, serviceName);
-            }
-            var wanted = new HashSet<string>(ManagedProcessPaths(profile), StringComparer.OrdinalIgnoreCase);
-            foreach (var pid in Find(profile)) StopProcess(pid, wanted);
+            var wanted=new HashSet<string>(ManagedProcessPaths(profile),StringComparer.OrdinalIgnoreCase);
+            foreach(var pid in Find(profile))
+                RetryDenied("请求退出 "+profile.Name+"（PID "+pid+"）",()=>StopProcess(pid,wanted,true));
+            foreach(var name in profile.Services)
+                RetryDenied("停止服务 "+name,()=>StopService(profile,name));
+            foreach(var pid in Find(profile))
+                RetryDenied("关闭 "+profile.Name+"（PID "+pid+"）",()=>StopProcess(pid,wanted,false));
             VerifyReleased(profile);
             if (ownedProxyPorts.Count > 0 && IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p => ownedProxyPorts.Contains(p.Port)))
                 throw new InvalidOperationException("原软件的本地代理端口尚未释放，已停止清理代理和后续切换。");

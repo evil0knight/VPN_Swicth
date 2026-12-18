@@ -48,7 +48,7 @@ namespace VpnDesk
             try
             {
                 var demo=new Settings();
-                demo.Profiles.Add(new VpnProfile {Name="Clash Verge",Executable=Path.Combine(root,"apps","ClashVerge","clash-verge.exe"),Services=new System.Collections.Generic.List<string>{"clash_verge_service"}});
+                demo.Profiles.Add(new VpnProfile {Name="Clash Verge",SubscriptionQualities=new System.Collections.Generic.Dictionary<string,string>{{"first","静态住宅IP"}},Executable=Path.Combine(root,"apps","ClashVerge","clash-verge.exe"),Services=new System.Collections.Generic.List<string>{"clash_verge_service"}});
                 demo.Profiles.Add(new VpnProfile {Name="自由猫",Executable=Path.Combine(root,"apps","FreeCat","ziyoumao.exe")});
                 using(Form form=mode=="--render-editor"?(Form)new ProfileEditor(demo.Profiles[0]):new MainForm(root,demo,null,new Manager(new WindowsPlatform()),true))
                 {
@@ -56,7 +56,9 @@ namespace VpnDesk
                     if(main!=null)
                     {
                         if(mode=="--render-small") main.ClientSize=new Size(930,650);
-                        if(mode=="--render-settings") main.ShowPreviewPage(1);
+                        if(mode=="--render-settings") main.ShowPreviewPage(3);
+                        if(mode=="--render-exit") main.ShowPreviewPage(2);
+                        if(mode=="--render-quality") { main.CheckPreviewLayout(); main.ShowPreviewPage(1); }
                         Application.DoEvents();
                     }
                     using(var bitmap=new Bitmap(form.Width,form.Height)) { form.DrawToBitmap(bitmap,new Rectangle(Point.Empty,form.Size)); bitmap.Save(path,System.Drawing.Imaging.ImageFormat.Png); }

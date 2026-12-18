@@ -24,7 +24,7 @@ namespace VpnDesk
             Directory.CreateDirectory(appsRoot);
             CopyTree(source.Root, staging);
             Directory.Move(staging, destination);
-            return new VpnProfile { Id = source.Id, Name = source.Name, Executable = Path.Combine(destination, Path.GetFileName(source.Executable)),
+            return new VpnProfile { Id = source.Id, Website=source.Website, SubscriptionWebsites=source.SubscriptionWebsites, IpQuality = source.IpQuality, SubscriptionQualities=source.SubscriptionQualities, Name = source.Name, Executable = Path.Combine(destination, Path.GetFileName(source.Executable)),
                 Arguments = source.Arguments, ExtraExecutables = source.ExtraExecutables.ToList(), Services = source.Services.ToList(),
                 ProxyPorts = source.ProxyPorts.ToList(), RunAsAdmin = source.RunAsAdmin };
         }

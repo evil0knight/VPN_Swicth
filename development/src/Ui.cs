@@ -46,6 +46,8 @@ namespace VpnDesk
                 else if (kind == "plus") { g.DrawLine(p,x+w*.5F,y+h*.2F,x+w*.5F,y+h*.8F); g.DrawLine(p,x+w*.2F,y+h*.5F,x+w*.8F,y+h*.5F); }
                 else if (kind == "stop") g.DrawRectangle(p,x+w*.28F,y+h*.28F,w*.44F,h*.44F);
                 else if (kind == "log") { g.DrawRectangle(p,x+w*.18F,y+h*.14F,w*.64F,h*.72F); for(int i=0;i<3;i++) g.DrawLine(p,x+w*.34F,y+h*(.32F+i*.18F),x+w*.67F,y+h*(.32F+i*.18F)); }
+                else if (kind == "exit") { g.DrawEllipse(p,x+2,y+2,w*.62F,h*.62F); g.DrawLine(p,x+w*.64F,y+h*.64F,x+w-1,y+h-1); }
+                else if (kind == "quality") { g.DrawEllipse(p,x+2,y+2,w-4,h-4); g.DrawEllipse(p,x+w*.32F,y+2,w*.36F,h-4); g.DrawLine(p,x+2,y+h/2,x+w-2,y+h/2); }
                 else if (kind == "settings") { g.DrawEllipse(p,x+w*.16F,y+h*.16F,w*.68F,h*.68F); g.DrawEllipse(p,x+w*.37F,y+h*.37F,w*.26F,h*.26F); }
                 else if (kind == "folder") { g.DrawLines(p,new[]{new PointF(x+w*.12F,y+h*.28F),new PointF(x+w*.4F,y+h*.28F),new PointF(x+w*.5F,y+h*.4F),new PointF(x+w*.88F,y+h*.4F),new PointF(x+w*.88F,y+h*.8F),new PointF(x+w*.12F,y+h*.8F),new PointF(x+w*.12F,y+h*.28F)}); }
                 else if (kind == "shield") { g.DrawLines(p,new[]{new PointF(x+w*.5F,y+h*.12F),new PointF(x+w*.83F,y+h*.25F),new PointF(x+w*.79F,y+h*.62F),new PointF(x+w*.5F,y+h*.88F),new PointF(x+w*.21F,y+h*.62F),new PointF(x+w*.17F,y+h*.25F),new PointF(x+w*.5F,y+h*.12F)}); g.DrawLines(p,new[]{new PointF(x+w*.33F,y+h*.49F),new PointF(x+w*.46F,y+h*.62F),new PointF(x+w*.68F,y+h*.38F)}); }
@@ -144,55 +146,117 @@ namespace VpnDesk
         }
     }
 
+    internal sealed class QualityTab : RadioButton
+    {
+        public QualityTab()
+        {
+            Appearance=Appearance.Button;
+            AutoSize=false;
+            Dock=DockStyle.Fill;
+            Margin=Padding.Empty;
+            FlatStyle=FlatStyle.Flat;
+            Font=new Font("Microsoft YaHei UI",8.5F);
+            SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g=e.Graphics;
+            int line=Math.Max(1,(int)(g.DpiX/96F));
+            g.Clear(Color.White);
+            using(var border=new SolidBrush(Ui.Border))
+                g.FillRectangle(border,0,Height-line,Width,line);
+            if(Checked)
+            {
+                using(var accent=new SolidBrush(Ui.Active))
+                    g.FillRectangle(accent,3,Height-3*line,Width-6,3*line);
+            }
+            TextRenderer.DrawText(g,Text,Font,ClientRectangle,Checked?Ui.Active:Ui.Ink,
+                TextFormatFlags.NoPadding|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+            if(Focused&&ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-4,-4));
+        }
+    }
+
     internal sealed class VpnCard : RoundedPanel
     {
         public readonly VpnProfile Profile;
-        private readonly Label name, path, badge;
-        private readonly SoftButton start, edit, more;
+        private readonly Label name, websiteLabel, badge;
+        private readonly SoftButton visit;
+        private readonly string website;
+        private readonly SoftButton start, edit;
+        public readonly string Title, QualityLabel;
         private readonly PictureBox icon;
         private Icon image;
-        private bool running, keep;
+        private bool running, keep, qualityMode;
         private string lastRender;
         internal int RenderRevision { get; private set; }
         public event Action<VpnProfile> StartRequested, StopRequested, EditRequested, MoreRequested;
 
-        public VpnCard(VpnProfile profile)
+        public VpnCard(VpnProfile profile,string title,string subscription)
         {
+            Title=title; QualityLabel=profile.QualityFor(subscription);
             Profile = profile; Height = 94; Margin = new Padding(0,0,0,10);
             icon = new PictureBox { SizeMode = PictureBoxSizeMode.CenterImage, BackColor = Color.Transparent };
             try { if(System.IO.File.Exists(profile.Executable)) { image=Icon.ExtractAssociatedIcon(profile.Executable); icon.Image=image.ToBitmap(); } } catch(ArgumentException) { } catch(System.IO.IOException) { }
             if(icon.Image==null) icon.Paint+=(s,e)=>Ui.LineIcon(e.Graphics,"switch",new Rectangle(8,8,24,24),Ui.Blue);
-            name=Ui.Label(profile.Name,10F,Ui.Ink,true); path=Ui.Label(profile.Executable,8F,Ui.Muted,false);
+            name=Ui.Label(title,10F,Ui.Ink,true); name.UseMnemonic=false; website=profile.WebsiteFor(subscription);
+            websiteLabel=Ui.Label(website??"未设置官网",8F,Ui.Muted,false);
+            websiteLabel.UseMnemonic=false;
+            websiteLabel.AutoEllipsis=true;
+            visit=(SoftButton)Ui.Button("访问官网",false);
+            visit.AccessibleName="访问官网 "+title;
+            visit.Enabled=website!=null;
+            visit.Click+=(s,e)=>
+            {
+                if(website==null) return;
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(website){UseShellExecute=true}); }
+                catch(Exception ex) { MessageBox.Show(this,ex.Message,"无法打开官网",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            };
             badge=Ui.Label("未运行",8.5F,Ui.Muted,false); badge.TextAlign=ContentAlignment.MiddleRight;
             start=(SoftButton)Ui.Button("启用",false); start.Click+=(s,e)=> { var h=running&&!keep?StopRequested:StartRequested; if(h!=null) h(Profile); };
             edit=(SoftButton)Ui.Button("编辑",false); edit.Borderless=true; edit.Click+=(s,e)=> { if(EditRequested!=null) EditRequested(Profile); };
-            more=(SoftButton)Ui.Button("···",false); more.Borderless=true; more.AccessibleName="更多操作："+profile.Name;
-            more.Click+=(s,e)=> { if(MoreRequested!=null) MoreRequested(Profile); };
-            Controls.AddRange(new Control[]{icon,name,path,badge,start,edit,more});
-            AccessibleName=profile.Name+" VPN 软件卡片";
+            Controls.AddRange(new Control[]{icon,name,websiteLabel,badge,visit,start,edit});
+            AccessibleName=title+" VPN 软件卡片";
+            MouseEventHandler context=(s,e)=> { if(e.Button==MouseButtons.Right && MoreRequested!=null) MoreRequested(Profile); };
+            MouseUp+=context;
+            foreach(Control child in Controls) child.MouseUp+=context;
+        }
+        public void SetQualityMode(bool active)
+        {
+            if(qualityMode==active) return;
+            qualityMode=active;
+            websiteLabel.Text=(active?QualityLabel+"  ·  ":"")+(website??"未设置官网");
+            if(!running) start.Text=active?"连接":"启用";
         }
         public void Update(VpnState state, bool enabled, bool conflict=false)
         {
-            string signature=state.Running+"|"+state.Error+"|"+enabled+"|"+conflict;
+            string signature=state.Phase+"|"+state.Running+"|"+state.Error+"|"+enabled+"|"+conflict;
             if(signature==lastRender) return;
             lastRender=signature; RenderRevision++;
             running=state.Running; keep=conflict&&running; BackColor=running ? Color.FromArgb(235,244,255) : Color.White; Line=running?Ui.Active:Ui.Border;
-            badge.Text=state.Error!=null?"状态未知":running?"● 运行中":"未运行";
-            badge.ForeColor=state.Error!=null?Color.FromArgb(180,109,12):running?Ui.Active:Ui.Muted;
-            start.Text=keep?"保留":running?"停止":"启用"; start.Primary=!running||keep; start.Enabled=enabled; edit.Enabled=enabled; more.Enabled=enabled;
+            badge.Text=state.Phase??(state.Error!=null?"状态未知":running?"待确认":"未运行");
+            switch(badge.Text)
+            {
+                case "网络已就绪": badge.ForeColor=Ui.Success; break;
+                case "网络异常": badge.ForeColor=Color.Firebrick; break;
+                case "启动中": badge.ForeColor=Color.FromArgb(200,90,0); break;
+                case "正在退出": badge.ForeColor=Color.DarkGoldenrod; break;
+                case "未运行": badge.ForeColor=Ui.Muted; break;
+                default: badge.ForeColor=Color.FromArgb(160,105,16); break;
+            }
+            start.Text=keep?"保留":running?"停止":qualityMode?"连接":"启用"; start.Primary=!running||keep; start.Enabled=enabled; edit.Enabled=enabled;
             Invalidate(true);
         }
         protected override void OnLayout(LayoutEventArgs e)
         {
-            base.OnLayout(e); if(icon==null||more==null) return; float scale=DeviceScale(); int pad=(int)(16*scale), side=(int)(36*scale), unit=(int)(21*scale);
+            base.OnLayout(e); if(icon==null||edit==null) return; float scale=DeviceScale(); int pad=(int)(16*scale), side=(int)(36*scale), unit=(int)(21*scale);
             icon.SetBounds(pad,(Height-side)/2,side,side);
-            int left=pad+side+(int)(12*scale), buttons=(int)(230*scale), textWidth=Math.Max(60,Width-left-buttons-pad);
+            int left=pad+side+(int)(12*scale), buttons=(int)(320*scale), textWidth=Math.Max(60,Width-left-buttons-pad);
             name.SetBounds(left,(int)(13*scale),textWidth,unit);
-            path.SetBounds(left,(int)(37*scale),textWidth,unit);
-            more.SetBounds(Width-pad-(int)(30*scale),(Height-(int)(32*scale))/2,(int)(30*scale),(int)(32*scale));
-            edit.SetBounds(more.Left-(int)(56*scale),(Height-(int)(32*scale))/2,(int)(50*scale),(int)(32*scale));
+            websiteLabel.SetBounds(left,(int)(37*scale),textWidth,unit);
+            edit.SetBounds(Width-pad-(int)(50*scale),(Height-(int)(32*scale))/2,(int)(50*scale),(int)(32*scale));
             start.SetBounds(edit.Left-(int)(72*scale),(Height-(int)(32*scale))/2,(int)(66*scale),(int)(32*scale));
-            badge.SetBounds(start.Left-(int)(92*scale),(Height-unit)/2,(int)(80*scale),unit);
+            visit.SetBounds(start.Left-(int)(96*scale),start.Top,(int)(88*scale),start.Height);
+            badge.SetBounds(visit.Left-(int)(92*scale),(Height-unit)/2,(int)(80*scale),unit);
         }
         private float DeviceScale() { using(var g=CreateGraphics()) return g.DpiX/96F; }
         protected override void Dispose(bool disposing) { if(disposing) { if(icon.Image!=null) icon.Image.Dispose(); if(image!=null) image.Dispose(); } base.Dispose(disposing); }
